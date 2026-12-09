@@ -3,7 +3,6 @@ package com.cafeed28.omori;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -62,12 +61,12 @@ public class OmoWebView extends WebView {
         super(context, attrs, defStyleAttr, defStyleRes);
 
         OmoApplication application = (OmoApplication) context.getApplicationContext();
-        SharedPreferences preferences = application.getPreferences();
+        var preferences = application.getPreferences();
 
         mAssets = context.getAssets();
         mDataDirectory = context.getFilesDir().getPath();
         mGameDirectory = preferences.getString(context.getString(R.string.preference_directory), null);
-        mKey = preferences.getString(context.getString(R.string.preference_key), null);
+        mKey = SecureKeyStore.get(context);
         mOneLoader = preferences.getBoolean(context.getString(R.string.preference_oneloader), false);
 
         addJavascriptInterface(new NwCompat(this, mDataDirectory, mGameDirectory, mKey), NwCompat.INTERFACE);
@@ -128,7 +127,7 @@ public class OmoWebView extends WebView {
             boolean sameResolutionMode = currentMode.getPhysicalWidth() == mode.getPhysicalWidth()
                     && currentMode.getPhysicalHeight() == mode.getPhysicalHeight();
             if (sameResolutionMode && Math.floor(mode.getRefreshRate()) == frameRate) {
-                if (targetMode != null) { // should never happen probably
+                if (targetMode != null) {
                     Debug.i().log(Log.WARN, "targetMode != null, but found another suitable mode");
                     Debug.i().log(Log.WARN, "targetMode: %s", targetMode.toString());
                     Debug.i().log(Log.WARN, "mode: %s", mode.toString());
@@ -151,7 +150,6 @@ public class OmoWebView extends WebView {
         evaluateJavascript(code, null);
     }
 
-    // not sure if it's actually needed but here just in case
     @Override
     protected void onFocusChanged(boolean focused, int direction, Rect previouslyFocusedRect) {
         if (!focused) requestFocus();
@@ -164,7 +162,6 @@ public class OmoWebView extends WebView {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
-            // The game is served from this private, synthetic origin only.
             return !"http".equalsIgnoreCase(url.getScheme()) || !"game".equalsIgnoreCase(url.getHost());
         }
 
@@ -202,17 +199,17 @@ public class OmoWebView extends WebView {
 
             if (BuildConfig.DEBUG) {
                 switch (consoleMessage.messageLevel()) {
-                    case ERROR: // error
+                    case ERROR:
                         Debug.i().log(Log.ERROR, "%s\n  from %s:%s", logLine, consoleMessage.sourceId(), consoleMessage.lineNumber());
                         break;
-                    case WARNING: // warn
+                    case WARNING:
                         Debug.i().log(Log.WARN, logLine);
                         break;
-                    case LOG: // info, log
+                    case LOG:
                         Debug.i().log(Log.INFO, logLine);
                         break;
-                    case TIP: // debug
-                    case DEBUG: // ?
+                    case TIP:
+                    case DEBUG:
                         Debug.i().log(Log.DEBUG, logLine);
                         break;
                 }
