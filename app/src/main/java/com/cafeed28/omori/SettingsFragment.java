@@ -182,7 +182,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                         return;
                     }
                     if (!SecureKeyStore.save(requireContext(), value)) {
-                        Toast.makeText(requireContext(), "Could not securely save key", Toast.LENGTH_LONG).show();
+                        Toast.makeText(requireContext(), "Secure save failed: " + SecureKeyStore.getLastError(), Toast.LENGTH_LONG).show();
                         return;
                     }
                     updatePreferences(mPreferences);
