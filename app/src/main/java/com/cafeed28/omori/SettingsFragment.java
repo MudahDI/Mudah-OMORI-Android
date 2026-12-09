@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
@@ -23,6 +24,8 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
 
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
@@ -32,10 +35,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     }
 
     private OnPreferencesUpdateListener mListener;
-
-    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (preferences, key) -> {
-        updatePreferences(preferences);
-    };
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (preferences, key) -> updatePreferences(preferences);
 
     public static String PREFERENCE_DIRECTORY;
     public static String PREFERENCE_KEY;
@@ -46,7 +46,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     private SharedPreferences mPreferences;
     private ActivityResultLauncher<Uri> mOpenDocumentTree;
     private ActivityResultLauncher<String> mRequestPermission;
-
     private Dialog mOneLoaderDialog;
     private Activity mActivity;
 
@@ -71,26 +70,40 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         mOpenDocumentTree = registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), uri -> {
             if (uri == null) return;
 
-            var uriPath = uri.getPath();
-            if (uriPath == null) return;
+            try {
+                requireContext().getContentResolver().takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
 
-            String[] pathSections = uriPath.split(":");
-            Debug.i().log(Log.INFO, "selected directory: %s", uriPath);
-            String directory = Environment.getExternalStorageDirectory().getPath() + "/" + pathSections[pathSections.length - 1];
+                // Convert the SAF document ID to the corresponding mounted storage path.
+                // This supports both primary shared storage and removable volumes.
+                String documentId = DocumentsContract.getTreeDocumentId(uri);
+                String[] parts = documentId.split(":", 2);
+                if (parts.length != 2) throw new IOException("Unsupported storage document ID");
 
-            if (!Files.exists(Paths.get(directory, "index.html"))) {
-                Toast.makeText(context, "Selected directory is not a game directory (index.html not found)", Toast.LENGTH_LONG).show();
-                return;
+                File volumeRoot = "primary".equalsIgnoreCase(parts[0])
+                        ? Environment.getExternalStorageDirectory()
+                        : new File("/storage", parts[0]);
+                File selected = new File(volumeRoot, parts[1]).getCanonicalFile();
+                File canonicalRoot = volumeRoot.getCanonicalFile();
+                if (!selected.toPath().startsWith(canonicalRoot.toPath())) {
+                    throw new IOException("Selected directory is outside the storage volume");
+                }
+                if (!Files.isRegularFile(selected.toPath().resolve("index.html"))) {
+                    Toast.makeText(context, "Selected directory is not a game directory (index.html not found)", Toast.LENGTH_LONG).show();
+                    return;
+                }
+
+                Debug.i().log(Log.INFO, "selected game directory: %s", selected);
+                mPreferences.edit().putString(PREFERENCE_DIRECTORY, selected.getAbsolutePath()).apply();
+                updatePreferences(mPreferences);
+            } catch (Exception e) {
+                Debug.i().log(Log.ERROR, "Failed to use selected game directory: %s", e);
+                Toast.makeText(context, "Unable to access selected game directory", Toast.LENGTH_LONG).show();
             }
-
-            mPreferences.edit().putString(PREFERENCE_DIRECTORY, directory).apply();
-            updatePreferences(mPreferences);
         });
 
         mRequestPermission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-            if (!granted) {
-                Toast.makeText(mActivity, "Storage permission is required", Toast.LENGTH_LONG).show();
-            }
+            if (!granted) Toast.makeText(mActivity, "Storage permission is required", Toast.LENGTH_LONG).show();
             Toast.makeText(mActivity, "Restart app now", Toast.LENGTH_LONG).show();
             mActivity.finishAndRemoveTask();
         });
@@ -113,43 +126,34 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         setPreferencesFromResource(R.xml.preferences, rootKey);
 
-        // @todo: is there a way to do this better?
         Preference directoryPreference = findPreference(PREFERENCE_DIRECTORY);
         Preference oneLoaderPreference = findPreference(PREFERENCE_ONELOADER);
         Preference logsPreference = findPreference(PREFERENCE_LOGS);
         Preference logsClearPreference = findPreference(PREFERENCE_LOGS_CLEAR);
-        if (directoryPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null)
-            return;
+        if (directoryPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
 
         directoryPreference.setOnPreferenceClickListener(preference -> {
             if (checkPermissions(mActivity)) mOpenDocumentTree.launch(null);
             else requestPermissions();
             return true;
         });
-
         logsPreference.setOnPreferenceClickListener(preference -> {
             Debug.i().save(mActivity);
             return true;
         });
-
         logsClearPreference.setOnPreferenceClickListener(preference -> {
             Debug.i().clear(mActivity, true);
             Toast.makeText(mActivity, "Restart app now", Toast.LENGTH_LONG).show();
             mActivity.finishAndRemoveTask();
             return true;
         });
-
         oneLoaderPreference.setOnPreferenceChangeListener((preference, newValue) -> {
-            if ((boolean) newValue) { // allow user to turn off even if oneloader isn't installed
-                if (!isOneLoaderInstalled()) {
-                    mOneLoaderDialog.show();
-                    return false;
-                }
+            if ((boolean) newValue && !isOneLoaderInstalled()) {
+                mOneLoaderDialog.show();
+                return false;
             }
-
             return true;
         });
-
         updatePreferences(mPreferences);
     }
 
@@ -160,8 +164,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         Preference oneLoaderPreference = findPreference(PREFERENCE_ONELOADER);
         Preference logsPreference = findPreference(PREFERENCE_LOGS);
         Preference logsClearPreference = findPreference(PREFERENCE_LOGS_CLEAR);
-        if (directoryPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null)
-            return;
+        if (directoryPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
 
         directoryPreference.setSummary(String.format("Current: %s", preferences.getString(PREFERENCE_DIRECTORY, "not set")));
         oneLoaderPreference.setEnabled(canPlay(mActivity, mPreferences));
@@ -171,7 +174,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
             Toast.makeText(mActivity, "Restart app now", Toast.LENGTH_LONG).show();
             mActivity.finishAndRemoveTask();
         }
-
         logsPreference.setEnabled(filesPermission);
         logsClearPreference.setEnabled(filesPermission);
     }
@@ -186,24 +188,18 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     }
 
     private boolean checkPermissions(Context context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return Environment.isExternalStorageManager();
-        } else {
-            return context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return Environment.isExternalStorageManager();
+        return context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
     public boolean canPlay(Context context, SharedPreferences preferences) {
-        String directory = preferences.getString(SettingsFragment.PREFERENCE_DIRECTORY, null);
-        String key = preferences.getString(SettingsFragment.PREFERENCE_KEY, null);
-
-        return directory != null && !directory.isEmpty() &&
-                key != null && !key.isEmpty() &&
-                checkPermissions(context);
+        String directory = preferences.getString(PREFERENCE_DIRECTORY, null);
+        String key = preferences.getString(PREFERENCE_KEY, null);
+        return directory != null && !directory.isEmpty() && key != null && !key.isEmpty() && checkPermissions(context);
     }
 
     private boolean isOneLoaderInstalled() {
-        var directory = mPreferences.getString(PREFERENCE_DIRECTORY, null);
-        return Files.exists(Paths.get(directory, "modloader", "early_loader.js"));
+        String directory = mPreferences.getString(PREFERENCE_DIRECTORY, null);
+        return directory != null && Files.exists(Paths.get(directory, "modloader", "early_loader.js"));
     }
 }
