@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - "mudah/**"
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   build:
@@ -59,18 +61,9 @@ jobs:
           cp nwcompat/dist/* android/app/src/main/assets
 
       - name: Build apk
-        env:
-          STORE_FILE: ${{ secrets.KEYSTORE }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd android
-          echo $STORE_FILE | base64 -d > keystore.jks
-          ./gradlew assembleDebug --no-configuration-cache --no-daemon \
-          -Pandroid.injected.signing.store.file=$(pwd)/keystore.jks \
-          -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
-          -Pandroid.injected.signing.key.alias=key0 \
-          -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ./gradlew assembleDebug --no-configuration-cache --no-daemon
 
       - name: Upload apk
         uses: actions/upload-artifact@v7
