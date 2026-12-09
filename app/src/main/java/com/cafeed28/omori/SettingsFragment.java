@@ -165,6 +165,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     }
 
     private void showKeyDialog() {
+        final Context appContext = requireContext().getApplicationContext();
         EditText input = new EditText(requireContext());
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -178,19 +179,19 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                 .setPositiveButton("Save", (d, which) -> {
                     String value = input.getText().toString().trim();
                     if (!value.matches("(?i)[0-9a-f]{32}")) {
-                        Toast.makeText(requireContext(), "Key must be 32 hexadecimal characters", Toast.LENGTH_LONG).show();
+                        Toast.makeText(appContext, "Key must be 32 hexadecimal characters", Toast.LENGTH_LONG).show();
                         return;
                     }
-                    if (!SecureKeyStore.save(requireContext(), value)) {
-                        Toast.makeText(requireContext(), "Secure save failed: " + SecureKeyStore.getLastError(), Toast.LENGTH_LONG).show();
+                    if (!SecureKeyStore.save(appContext, value)) {
+                        Toast.makeText(appContext, "Secure save failed: " + SecureKeyStore.getLastError(), Toast.LENGTH_LONG).show();
                         return;
                     }
-                    updatePreferences(mPreferences);
-                    Toast.makeText(requireContext(), "Key saved securely on this device", Toast.LENGTH_SHORT).show();
+                    if (isAdded()) updatePreferences(mPreferences);
+                    Toast.makeText(appContext, "Key saved securely on this device", Toast.LENGTH_SHORT).show();
                 })
                 .setNeutralButton("Clear key", (d, which) -> {
-                    SecureKeyStore.clear(requireContext());
-                    updatePreferences(mPreferences);
+                    SecureKeyStore.clear(appContext);
+                    if (isAdded()) updatePreferences(mPreferences);
                 })
                 .setNegativeButton("Cancel", null)
                 .create();
@@ -198,6 +199,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     }
 
     private void updatePreferences(SharedPreferences preferences) {
+        if (!isAdded() || getContext() == null) return;
         if (mListener != null) mListener.onPreferencesUpdate(preferences);
 
         Preference directoryPreference = findPreference(PREFERENCE_DIRECTORY);
@@ -208,7 +210,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         if (directoryPreference == null || keyPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
 
         directoryPreference.setSummary(String.format("Current: %s", preferences.getString(PREFERENCE_DIRECTORY, "not set")));
-        keyPreference.setSummary(SecureKeyStore.hasKey(requireContext()) ? "Saved securely on this device" : "Not set");
+        keyPreference.setSummary(SecureKeyStore.hasKey(getContext().getApplicationContext()) ? "Saved securely on this device" : "Not set");
         oneLoaderPreference.setEnabled(canPlay(mActivity, mPreferences));
 
         boolean filesPermission = checkPermissions(mActivity);
