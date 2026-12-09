@@ -4,11 +4,10 @@
         <Preference
             android:key="@string/preference_directory"
             android:title="Select installation directory" />
-        <EditTextPreference
+        <Preference
             android:key="@string/preference_key"
-            android:selectAllOnFocus="true"
-            android:singleLine="true"
-            android:title="Enter decryption key" />
+            android:title="Set runtime decryption key"
+            android:summary="Not set" />
         <SwitchPreference
             android:defaultValue="false"
             android:dependency="@string/preference_directory"

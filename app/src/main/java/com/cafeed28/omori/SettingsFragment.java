@@ -13,7 +13,10 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.Log;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -65,6 +68,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         PREFERENCE_LOGS_CLEAR = getString(R.string.preference_logs_clear);
 
         mPreferences = PreferenceManager.getDefaultSharedPreferences(context);
+        SecureKeyStore.migrateLegacyKey(context);
         mPreferences.registerOnSharedPreferenceChangeListener(prefListener);
 
         mOpenDocumentTree = registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), uri -> {
@@ -74,8 +78,6 @@ public class SettingsFragment extends PreferenceFragmentCompat {
                 requireContext().getContentResolver().takePersistableUriPermission(
                         uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
 
-                // Convert the SAF document ID to the corresponding mounted storage path.
-                // This supports both primary shared storage and removable volumes.
                 String documentId = DocumentsContract.getTreeDocumentId(uri);
                 String[] parts = documentId.split(":", 2);
                 if (parts.length != 2) throw new IOException("Unsupported storage document ID");
@@ -127,14 +129,19 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         setPreferencesFromResource(R.xml.preferences, rootKey);
 
         Preference directoryPreference = findPreference(PREFERENCE_DIRECTORY);
+        Preference keyPreference = findPreference(PREFERENCE_KEY);
         Preference oneLoaderPreference = findPreference(PREFERENCE_ONELOADER);
         Preference logsPreference = findPreference(PREFERENCE_LOGS);
         Preference logsClearPreference = findPreference(PREFERENCE_LOGS_CLEAR);
-        if (directoryPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
+        if (directoryPreference == null || keyPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
 
         directoryPreference.setOnPreferenceClickListener(preference -> {
             if (checkPermissions(mActivity)) mOpenDocumentTree.launch(null);
             else requestPermissions();
+            return true;
+        });
+        keyPreference.setOnPreferenceClickListener(preference -> {
+            showKeyDialog();
             return true;
         });
         logsPreference.setOnPreferenceClickListener(preference -> {
@@ -157,16 +164,51 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         updatePreferences(mPreferences);
     }
 
+    private void showKeyDialog() {
+        EditText input = new EditText(requireContext());
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setHint("32-character runtime key");
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle("Runtime decryption key")
+                .setMessage("Enter the key obtained from launching your own OMORI installation. It is encrypted with Android Keystore and is not shown again.")
+                .setView(input)
+                .setPositiveButton("Save", (d, which) -> {
+                    String value = input.getText().toString().trim();
+                    if (!value.matches("(?i)[0-9a-f]{32}")) {
+                        Toast.makeText(requireContext(), "Key must be 32 hexadecimal characters", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!SecureKeyStore.save(requireContext(), value)) {
+                        Toast.makeText(requireContext(), "Could not securely save key", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    updatePreferences(mPreferences);
+                    Toast.makeText(requireContext(), "Key saved securely on this device", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Clear key", (d, which) -> {
+                    SecureKeyStore.clear(requireContext());
+                    updatePreferences(mPreferences);
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.show();
+    }
+
     private void updatePreferences(SharedPreferences preferences) {
         if (mListener != null) mListener.onPreferencesUpdate(preferences);
 
         Preference directoryPreference = findPreference(PREFERENCE_DIRECTORY);
+        Preference keyPreference = findPreference(PREFERENCE_KEY);
         Preference oneLoaderPreference = findPreference(PREFERENCE_ONELOADER);
         Preference logsPreference = findPreference(PREFERENCE_LOGS);
         Preference logsClearPreference = findPreference(PREFERENCE_LOGS_CLEAR);
-        if (directoryPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
+        if (directoryPreference == null || keyPreference == null || oneLoaderPreference == null || logsPreference == null || logsClearPreference == null) return;
 
         directoryPreference.setSummary(String.format("Current: %s", preferences.getString(PREFERENCE_DIRECTORY, "not set")));
+        keyPreference.setSummary(SecureKeyStore.hasKey(requireContext()) ? "Saved securely on this device" : "Not set");
         oneLoaderPreference.setEnabled(canPlay(mActivity, mPreferences));
 
         boolean filesPermission = checkPermissions(mActivity);
@@ -194,8 +236,9 @@ public class SettingsFragment extends PreferenceFragmentCompat {
 
     public boolean canPlay(Context context, SharedPreferences preferences) {
         String directory = preferences.getString(PREFERENCE_DIRECTORY, null);
-        String key = preferences.getString(PREFERENCE_KEY, null);
-        return directory != null && !directory.isEmpty() && key != null && !key.isEmpty() && checkPermissions(context);
+        return directory != null && !directory.isEmpty()
+                && SecureKeyStore.hasKey(context)
+                && checkPermissions(context);
     }
 
     private boolean isOneLoaderInstalled() {
