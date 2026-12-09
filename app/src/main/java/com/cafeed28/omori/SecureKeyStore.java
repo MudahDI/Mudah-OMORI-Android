@@ -22,14 +22,20 @@ final class SecureKeyStore {
     private static final String ENCRYPTED_KEY = "runtime_key_encrypted";
     private static final int IV_LENGTH = 12;
     private static final int TAG_LENGTH_BITS = 128;
+    private static volatile String lastError = "Unknown error";
+
+    static String getLastError() { return lastError; }
 
     private SecureKeyStore() {}
 
     private static SecretKey getOrCreateSecretKey() throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEY_STORE);
         keyStore.load(null);
-        java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
-        if (existing instanceof SecretKey) return (SecretKey) existing;
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
+            if (existing instanceof SecretKey) return (SecretKey) existing;
+            keyStore.deleteEntry(KEY_ALIAS);
+        }
 
         KeyGenerator generator = KeyGenerator.getInstance(
                 KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE);
@@ -44,7 +50,7 @@ final class SecureKeyStore {
     }
 
     static boolean save(Context context, String value) {
-        if (value == null || value.isEmpty()) return false;
+        if (value == null || value.isEmpty()) { lastError = "Empty key"; return false; }
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
@@ -55,11 +61,15 @@ final class SecureKeyStore {
             payload.put(encrypted);
 
             SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
-            return preferences.edit()
+            boolean saved = preferences.edit()
                     .putString(ENCRYPTED_KEY, Base64.encodeToString(payload.array(), Base64.NO_WRAP))
                     .remove(context.getString(R.string.preference_key))
                     .commit();
-        } catch (Exception ignored) {
+            lastError = saved ? "" : "Preferences commit returned false";
+            return saved;
+        } catch (Exception error) {
+            lastError = error.getClass().getSimpleName() + (error.getMessage() == null ? "" : ": " + error.getMessage());
+            android.util.Log.e("omori", "SecureKeyStore.save failed", error);
             return false;
         }
     }
