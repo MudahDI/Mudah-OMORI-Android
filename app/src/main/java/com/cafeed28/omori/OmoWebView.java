@@ -25,6 +25,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.util.Locale;
+import java.io.ByteArrayInputStream;
 
 public class OmoWebView extends WebView {
     public interface OnCloseWindowListener {
@@ -82,6 +83,10 @@ public class OmoWebView extends WebView {
         WebSettings settings = getSettings();
 
         settings.setJavaScriptEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setLoadsImagesAutomatically(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
@@ -157,16 +162,27 @@ public class OmoWebView extends WebView {
         private final NwCompatPathHandler mPathHandler = new NwCompatPathHandler(mAssets, mGameDirectory);
 
         @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            // The game is served from this private, synthetic origin only.
+            return !"http".equalsIgnoreCase(url.getScheme()) || !"game".equalsIgnoreCase(url.getHost());
+        }
+
+        @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            var path = request.getUrl().getEncodedPath();
+            Uri url = request.getUrl();
+            if (!"http".equalsIgnoreCase(url.getScheme()) || !"game".equalsIgnoreCase(url.getHost())) {
+                return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+            }
+
+            var path = url.getEncodedPath();
             if (path == null) return null;
-            if (path.charAt(0) == '/') path = path.substring(1);
+            if (path.startsWith("/")) path = path.substring(1);
 
             if (path.contains("%")) {
                 var decodedPath = Uri.decode(path);
                 if (!decodedPath.contains("\0")) path = decodedPath;
             }
-
             return mPathHandler.handle(path, mOneLoader);
         }
     }
