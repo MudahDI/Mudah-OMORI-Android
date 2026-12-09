@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import androidx.preference.PreferenceManager;
 
@@ -59,7 +60,8 @@ final class SecureKeyStore {
                     .putString(ENCRYPTED_KEY, Base64.encodeToString(payload.array(), Base64.NO_WRAP))
                     .remove(context.getString(R.string.preference_key))
                     .commit();
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            Log.e("omori", "SecureKeyStore.save failed: " + error.getClass().getName() + ": " + error.getMessage(), error);
             return false;
         }
     }
@@ -83,7 +85,8 @@ final class SecureKeyStore {
                     new GCMParameterSpec(TAG_LENGTH_BITS, iv));
             byte[] decrypted = cipher.doFinal(encrypted);
             return new String(decrypted, java.nio.charset.StandardCharsets.UTF_8);
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            Log.e("omori", "SecureKeyStore.get failed: " + error.getClass().getName() + ": " + error.getMessage(), error);
             return null;
         }
     }
