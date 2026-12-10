@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -85,6 +86,31 @@ public class NwCompatPathHandler {
         return input;
     }
 
+    /**
+     * OneLoader injects mod plugins in patchplugins.js. Atlas Loader currently
+     * crashes this Android WebView build because its $atlasData global is absent.
+     * Remove only that plugin entry before RPG Maker initializes the plugin list.
+     */
+    private InputStream disableIncompatibleAtlasLoader(InputStream source) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = source.read(buffer)) != -1) output.write(buffer, 0, count);
+        source.close();
+
+        String script = output.toString(StandardCharsets.UTF_8.name());
+        String filter = "\n;/* Android compatibility: disable Atlas Loader only */\n" +
+                "if (typeof $plugins !== 'undefined' && Array.isArray($plugins)) {\n" +
+                "  var __atlasBefore = $plugins.length;\n" +
+                "  $plugins = $plugins.filter(function (plugin) {\n" +
+                "    return !/(^|[^a-z])atlas[ _-]*loader([^a-z]|$)/i.test(String(plugin && plugin.name || ''));\n" +
+                "  });\n" +
+                "  if (window._logLine && __atlasBefore !== $plugins.length) window._logLine('[Android] Disabled incompatible Atlas Loader plugin');\n" +
+                "}\n";
+        script += filter;
+        return new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8));
+    }
+
     public WebResourceResponse handle(String path, boolean oneLoader) {
         if (path == null || path.isEmpty() || path.startsWith("/") || path.indexOf('\0') >= 0) return null;
 
@@ -103,6 +129,15 @@ public class NwCompatPathHandler {
             if (input == null) {
                 Debug.i().log(Log.INFO, "%s: file not found: '%s' ('%s')", TAG, path, mDirectory);
                 return null;
+            }
+        }
+
+        if (oneLoader && "modloader/patchplugins.js".equals(path)) {
+            try {
+                input = disableIncompatibleAtlasLoader(input);
+                Debug.i().log(Log.INFO, "%s: applied Atlas Loader compatibility filter", TAG);
+            } catch (IOException e) {
+                Debug.i().log(Log.ERROR, "%s: failed to patch OneLoader plugin list: %s", TAG, e.toString());
             }
         }
 
