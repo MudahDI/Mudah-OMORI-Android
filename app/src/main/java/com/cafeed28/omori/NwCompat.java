@@ -65,6 +65,34 @@ public class NwCompat {
     }
 
     /**
+     * Android filesystems are case-sensitive, but OMORI's original Windows
+     * runtime may request paths with different letter casing (e.g. Languages
+     * vs languages). Resolve each existing path segment case-insensitively.
+     */
+    private File resolveCaseInsensitive(File candidate) {
+        Path absolute = candidate.toPath().toAbsolutePath().normalize();
+        Path root = absolute.getRoot();
+        File current = root == null ? new File("/") : root.toFile();
+        for (Path segment : absolute) {
+            String name = segment.toString();
+            File next = new File(current, name);
+            if (!next.exists()) {
+                File[] children = current.listFiles();
+                if (children != null) {
+                    for (File child : children) {
+                        if (child.getName().equalsIgnoreCase(name)) {
+                            next = child;
+                            break;
+                        }
+                    }
+                }
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    /**
      * Resolve a path only inside the selected game folder or this app's private files.
      * Canonical paths also prevent traversal through ../ and existing symbolic links.
      */
@@ -73,7 +101,7 @@ public class NwCompat {
 
         File candidate = new File(rawPath);
         if (!candidate.isAbsolute()) candidate = new File(mGameDirectory, rawPath);
-        Path resolved = candidate.getCanonicalFile().toPath();
+        Path resolved = resolveCaseInsensitive(candidate).getCanonicalFile().toPath();
 
         Path gameRoot = new File(mGameDirectory).getCanonicalFile().toPath();
         Path dataRoot = new File(mDataDirectory).getCanonicalFile().toPath();
