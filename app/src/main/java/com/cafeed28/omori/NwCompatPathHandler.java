@@ -99,14 +99,14 @@ public class NwCompatPathHandler {
         source.close();
 
         String script = output.toString(StandardCharsets.UTF_8.name());
-        String filter = "\\n;/* Android compatibility: disable Atlas Loader only */\\n" +
-                "if (typeof $plugins !== 'undefined' && Array.isArray($plugins)) {\\n" +
-                "  var __atlasBefore = $plugins.length;\\n" +
-                "  $plugins = $plugins.filter(function (plugin) {\\n" +
-                "    return !/(^|[^a-z])atlas[ _-]*loader([^a-z]|$)/i.test(String(plugin && plugin.name || ''));\\n" +
-                "  });\\n" +
-                "  if (window._logLine && __atlasBefore !== $plugins.length) window._logLine('[Android] Disabled incompatible Atlas Loader plugin');\\n" +
-                "}\\n";
+        String filter = "\n;/* Android compatibility: disable Atlas Loader only */\n" +
+                "if (typeof $plugins !== 'undefined' && Array.isArray($plugins)) {\n" +
+                "  var __atlasBefore = $plugins.length;\n" +
+                "  $plugins = $plugins.filter(function (plugin) {\n" +
+                "    return !/(^|[^a-z])atlas[ _-]*loader([^a-z]|$)/i.test(String(plugin && plugin.name || ''));\n" +
+                "  });\n" +
+                "  if (window._logLine && __atlasBefore !== $plugins.length) window._logLine('[Android] Disabled incompatible Atlas Loader plugin');\n" +
+                "}\n";
         script += filter;
         return new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8));
     }
